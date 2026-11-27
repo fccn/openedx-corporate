@@ -1,7 +1,9 @@
 """Service layer for catalog course operations."""
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
+from django.utils.timezone import now
+from django.utils.translation import gettext as _
 from rest_framework.exceptions import ValidationError
 
 from partner_catalog.edxapp_wrapper.course_module import course_overview as CourseOverviewModel
@@ -9,6 +11,17 @@ from partner_catalog.models import CatalogCourse
 from partner_catalog.policies.catalogs import can_course_be_added_to_catalog
 
 CourseOverview = CourseOverviewModel()
+
+
+def ended_course_runs():
+    """
+    Match the CourseOverview rows whose end date has already passed.
+
+    A run with no end date never matches, and a run whose end is exactly now has not ended yet.
+    This only decides which runs can still be added to a catalog: a run that ends while it is in
+    a catalog stays there. Once such a run is removed from the catalog it cannot be added back.
+    """
+    return Q(end__lt=now())
 
 
 class CatalogCourseService:
@@ -44,6 +57,18 @@ class CatalogCourseService:
             raise ValidationError(
                 {"course_ids": f"Courses not found: {', '.join(missing_ids)}"}
             )
+
+        # The add-courses dialog no longer lists ended runs, but its list can be stale (a run ends
+        # while the dialog is open) and the endpoint can be called directly, so check again here.
+        ended_ids = CourseOverview.objects.filter(
+            ended_course_runs(), id__in=course_overview_ids
+        ).values_list("id", flat=True)
+        if ended_ids:
+            ended = ", ".join(sorted(str(course_id) for course_id in ended_ids))
+            raise ValidationError({
+                "course_ids": _("Courses that have already ended cannot be added to the catalog: %(course_ids)s")
+                % {"course_ids": ended}
+            })
 
         courses_to_add = len(course_overview_ids)
         if position is None:

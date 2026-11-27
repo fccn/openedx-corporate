@@ -17,3 +17,4 @@ Unreleased
 * fix: load the package's pt_PT catalog in the LMS and CMS, so invitation emails are sent in Portuguese. The theme and platform catalogs keep priority: a msgid they also translate uses their translation
 * fix: enroll learners with the open mode the course actually offers (audit or honor) instead of a hardcoded "audit", which crashed catalog course enrollment on honor-mode courses
 * fix(admin): keep base_catalog pre-filled after "Save and add another" in BaseCatalogCourseAdmin
+* fix: ``available_courses`` no longer lists course runs whose end date has passed, and ``add_courses`` rejects them with a 400 (``course_ids``). Runs with no end date are still offered. Runs already in a catalog stay there whatever their dates, but once removed an ended run cannot be added back

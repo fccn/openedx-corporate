@@ -45,3 +45,6 @@ msgstr "Se o botão acima não funcionar, pode também aceder através desta lig
 
 msgid "Need help? <a href=\"mailto:%(support_email)s\">Contact support</a>"
 msgstr "Precisa de ajuda? <a href=\"mailto:%(support_email)s\">Contacte o suporte</a>"
+
+msgid "Courses that have already ended cannot be added to the catalog: %(course_ids)s"
+msgstr "Não é possível adicionar ao catálogo cursos que já terminaram: %(course_ids)s"
