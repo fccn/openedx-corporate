@@ -14,6 +14,7 @@ from partner_catalog.models import (
     CatalogManager,
 )
 from partner_catalog.policies.catalogs import is_user_an_active_catalog_learner, validate_catalog_enrollment_request
+from partner_catalog.services.catalog_courses import ended_course_runs
 from partner_catalog.services.invitations import CatalogLearnerInvitationService
 from partner_catalog.xapi.constants import EVENT_NAME_INVITATION_SENT, INVITATION_CHANNEL_SELF_ENROLL
 from partner_catalog.xapi.emitter import emit_catalog_invitation_tracking_event
@@ -301,7 +302,7 @@ class PartnerCatalogService():
         Get all courses available to add to a catalog.
 
         Returns courses from the base catalog and partner's offering
-        that are not yet in this catalog.
+        that are not yet in this catalog and have not ended (see ended_course_runs).
 
         Args:
             catalog: The PartnerCatalog instance.
@@ -314,12 +315,13 @@ class PartnerCatalogService():
         existing_course_ids = catalog.catalog_courses.values_list('course_overview_id', flat=True)
 
         base_available = (
-            base_catalog.courses.exclude(id__in=existing_course_ids)
+            base_catalog.courses.exclude(id__in=existing_course_ids).exclude(ended_course_runs())
             if base_catalog else CourseOverview.objects.none()
         )
         org_available = (
             catalog.partner.get_partner_course_offering()
             .exclude(id__in=existing_course_ids)
+            .exclude(ended_course_runs())
         )
 
         return {
