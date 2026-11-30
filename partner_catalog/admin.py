@@ -262,6 +262,7 @@ class PartnerCatalogAdmin(admin.ModelAdmin, CourseKeysMixin):
     list_display = [
         "name",
         "partner_name",
+        "visibility",
         "is_self_enrollment",
         "add_learner",
         "add_course",
@@ -270,6 +271,7 @@ class PartnerCatalogAdmin(admin.ModelAdmin, CourseKeysMixin):
     ]
     list_filter = [
         "partner",
+        "visibility",
         "is_self_enrollment",
     ]
     search_fields = [
@@ -287,6 +289,7 @@ class PartnerCatalogAdmin(admin.ModelAdmin, CourseKeysMixin):
             "Enrollment Settings",
             {
                 "fields": (
+                    "visibility",
                     "is_self_enrollment",
                     "course_enrollments_limit",
                     "user_limit",

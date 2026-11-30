@@ -5,6 +5,21 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Language: pt_PT\n"
 
+msgid "Public"
+msgstr "Público"
+
+msgid "Link only"
+msgstr "Só com a ligação"
+
+msgid "Invitation only"
+msgstr "Só por convite"
+
+msgid "Self Enrollment cannot be turned on for an Invitation only catalog."
+msgstr "A autoinscrição não pode ser ativada num catálogo só por convite."
+
+msgid "An invitation is needed to join this catalog."
+msgstr "É necessário um convite para aderir a este catálogo."
+
 msgid "You've been invited to view %(catalog_name)s"
 msgstr "Foi convidado/a para consultar o catálogo %(catalog_name)s"
 

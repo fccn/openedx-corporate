@@ -6,6 +6,7 @@ from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
 from partner_catalog.edxapp_wrapper.course_module import course_overview
+from partner_catalog.exceptions import InvitationRequired
 from partner_catalog.models import (
     BaseCatalog,
     CatalogEmailRegex,
@@ -37,6 +38,9 @@ class PartnerCatalogService():
 
         This method attempts to enroll the user in the specified catalog.
         It checks for existing enrollment, pending invitations, and self-enrollment settings.
+        Without an invitation the catalog must allow self enrollment (on, and not Invitation only).
+        It does not check whether the user can open the catalog: the view only finds catalogs
+        the user can open.
 
         Args:
             user: The user to enroll.
@@ -44,7 +48,7 @@ class PartnerCatalogService():
         Returns:
             The CatalogLearner instance.
         Raises:
-            ValidationError: If user cannot be enrolled (no invitation and self-enrollment disabled).
+            InvitationRequired: If the user has no invitation and the catalog does not allow self enrollment.
         """
 
         if is_user_an_active_catalog_learner(user=user, catalog=catalog):
@@ -63,8 +67,8 @@ class PartnerCatalogService():
             invitation.refresh_from_db()
             return invitation.learner
 
-        if not catalog.is_self_enrollment:
-            raise ValidationError(self.ERROR_NOT_PENDING_INVITATION)
+        if not catalog.allows_self_enrollment:
+            raise InvitationRequired()
 
         invitation = invitation_service.create_new_invitation(
             invite_email=user.email,

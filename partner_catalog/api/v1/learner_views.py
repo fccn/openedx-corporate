@@ -9,6 +9,8 @@ from django_filters.rest_framework import DjangoFilterBackend
 from edx_rest_framework_extensions.permissions import IsAuthenticated
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
+from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 
 from partner_catalog.api.exception_handlers import catalog_exception_handler
@@ -21,6 +23,7 @@ from partner_catalog.api.v1.serializers import (
     LearnerPartnerCatalogSerializer,
 )
 from partner_catalog.models import CatalogCourse, CatalogLearner, CatalogLearnerInvitation, PartnerCatalog
+from partner_catalog.policies.catalogs import can_open_catalog
 from partner_catalog.services.catalogs import PartnerCatalogService
 from partner_catalog.services.enrollments import CatalogCourseEnrollmentService
 
@@ -29,9 +32,9 @@ class LearnerCatalogViewSet(viewsets.ReadOnlyModelViewSet):
     """
     ViewSet for learners to view their catalogs.
 
-    Provides read-only access to catalogs where the authenticated user
-    is an active learner. Only shows catalogs that are currently available
-    based on their availability dates.
+    The list shows the catalogs listed for the user; every other action (detail, by_link, enroll,
+    unenroll, decline) finds the catalog among those the user can open, and answers 404 otherwise,
+    so an Invitation only catalog does not reveal that it exists. See partner_catalog.policies.catalogs.
     """
 
     # pylint: disable=E1111
@@ -57,10 +60,12 @@ class LearnerCatalogViewSet(viewsets.ReadOnlyModelViewSet):
         """
         Viewset for catalogs from the perspective of the learner.
 
-        Shows catalogs where:
+        The list (listed catalogs) shows catalogs where:
+            - The catalog is Public
             - User is an active learner
             - User has pending invitations
-            - Catalog allows self-enrollment
+        The other actions (catalogs the user can open) also find Link only catalogs, and every
+        catalog for staff. This is the queryset form of can_open_catalog: keep them in step.
         """
         user = self.request.user
 
@@ -75,11 +80,40 @@ class LearnerCatalogViewSet(viewsets.ReadOnlyModelViewSet):
             status=CatalogLearnerInvitation.Status.SENT,
         ).filter(Q(user=user) | Q(invite_email=user.email))
 
-        return self.queryset.filter(
-            Exists(is_active_learner)
-            | Exists(has_pending_invitation)
-            | Q(is_self_enrollment=True)
-        ).annotate(courses_count=Count("catalog_courses", distinct=True))
+        qs = self.queryset
+        if self.action == "list":
+            qs = qs.filter(
+                Exists(is_active_learner)
+                | Exists(has_pending_invitation)
+                | Q(visibility=PartnerCatalog.Visibility.PUBLIC)
+            )
+        elif not (user.is_staff or user.is_superuser):
+            qs = qs.filter(
+                Exists(is_active_learner)
+                | Exists(has_pending_invitation)
+                | ~Q(visibility=PartnerCatalog.Visibility.INVITATION_ONLY)
+            )
+
+        return qs.annotate(courses_count=Count("catalog_courses", distinct=True))
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path=r"by-link/(?P<org>[^/]+)/(?P<slug>[^/]+)",
+    )
+    def by_link(self, request, org=None, slug=None):
+        """
+        Open one catalog by its Learning Paths link, /learning-paths/<org>/catalog/<slug>.
+
+        Finds Link only catalogs that are not on the user's list. Answers 404 when there is no such
+        catalog and when the user cannot open it, so both cases look the same.
+        """
+        catalog = self.get_queryset().filter(
+            slug=slug, partner__organization__short_name__iexact=org
+        ).first()
+        if catalog is None:
+            raise NotFound()
+        return Response(self.get_serializer(catalog).data)
 
     @action(detail=True, methods=["post"], url_path="enroll")
     def enroll(self, request, **kwargs):
@@ -155,12 +189,18 @@ class LearnerCatalogCourseViewSet(InjectNestedFKMixin, viewsets.ReadOnlyModelVie
     def get_queryset(self):
         """
         Queryset of catalog courses from the learners level.
+
+        Only for a catalog the user can open (can_open_catalog); any other catalog answers 404.
         """
         qs = self.queryset
 
         catalog_pk = self.kwargs.get("catalog_pk")
 
         if catalog_pk:
+            # get_object_or_404 also answers 404 when catalog_pk is not a UUID.
+            catalog = get_object_or_404(PartnerCatalog.objects.all(), pk=catalog_pk)
+            if not can_open_catalog(user=self.request.user, catalog=catalog):
+                raise NotFound()
             qs = qs.filter(catalog_id=catalog_pk)
 
         return qs.annotate(

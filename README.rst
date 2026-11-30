@@ -118,12 +118,29 @@ User Quota (``user_limit``)
 ``user_limit`` caps the number of active ``CatalogLearner`` records. Zero means
 unlimited. Checked before accepting an invitation.
 
-Self-enrollment catalogs
-========================
+Catalog visibility and self-enrollment
+======================================
 
-When ``PartnerCatalog.is_self_enrollment`` is ``True``, any authenticated user can
-access the catalog without an invitation. Email regex patterns and learner limits still
-apply.
+``PartnerCatalog.visibility`` decides who sees a catalog and who can open it;
+``PartnerCatalog.is_self_enrollment`` decides who can join it without an invitation. Both are
+set by staff only (Django Admin or the manager API); catalog managers cannot change them.
+
+=================== ================================ ================================ ==========================================
+Visibility          Listed on Learning Paths for     Opens from its link for          Can be joined by
+=================== ================================ ================================ ==========================================
+``public``          every logged-in user             every logged-in user             anyone if self-enrollment is on, otherwise
+                                                                                      invited users
+``link_only``       its learners and invited users   every logged-in user             anyone if self-enrollment is on, otherwise
+                                                                                      invited users
+``invitation_only`` its learners and invited users   its learners and invited users   invited users only
+=================== ================================ ================================ ==========================================
+
+The link is ``/learning-paths/<org>/catalog/<slug>``; a Link only catalog is off the list but its
+link is not a secret. An Invitation only catalog cannot have self-enrollment on, and answers 404
+to everyone else. Staff can open every catalog. Availability dates and the user limit still apply
+to joining. The course search shows a catalog's courses to whoever can open it, and to users whose
+email matches one of the catalog's email patterns. The rules live in
+``partner_catalog/policies/catalogs.py``.
 
 Getting Started
 ***************
