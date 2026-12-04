@@ -1,5 +1,6 @@
 """Custom API exceptions for catalog enrollment and limits flows."""
 
+from django.utils.translation import gettext_lazy as _
 from rest_framework import status
 from rest_framework.exceptions import APIException
 
@@ -23,6 +24,14 @@ class NotAllowedToEnroll(CatalogEnrollmentError):
     status_code = status.HTTP_403_FORBIDDEN
     default_code = "not_allowed_to_enroll"
     default_detail = "User is not allowed to enroll in this catalog course."
+
+
+class InvitationRequired(CatalogEnrollmentError):
+    """The user can open the catalog but has no invitation, and the catalog does not allow self enrollment."""
+
+    status_code = status.HTTP_403_FORBIDDEN
+    default_code = "invitation_required"
+    default_detail = _("An invitation is needed to join this catalog.")
 
 
 class UserNotEnrolled(CatalogEnrollmentError):

@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
+from django.utils.translation import gettext_lazy as _
 from organizations.models import Organization
 
 from flex_catalog.models import FlexibleCatalogModel
@@ -140,7 +141,27 @@ class Partner(models.Model):
 
 
 class PartnerCatalog(FlexibleCatalogModel):
-    """Catalog model for corporate partners."""
+    """
+    Catalog model for corporate partners.
+
+    ``visibility`` decides who sees the catalog on the Learning Paths list and who can open it;
+    ``is_self_enrollment`` decides who can join it (see ``partner_catalog.policies.catalogs``):
+
+    - PUBLIC: listed for and opened by every logged-in user.
+    - LINK_ONLY: listed only for its learners and invited users, opened by every logged-in user.
+      The link is built from the organization and catalog slugs, so it is not a secret.
+    - INVITATION_ONLY: listed for and opened by its learners and invited users only. Self enrollment
+      cannot be on (``clean``); if a row has both anyway, self enrollment is ignored.
+    """
+
+    class Visibility(models.TextChoices):
+        """Who can see and open the catalog. The values are stored and returned by the API: do not change them."""
+
+        PUBLIC = "public", _("Public")
+        LINK_ONLY = "link_only", _("Link only")
+        INVITATION_ONLY = "invitation_only", _("Invitation only")
+
+    SELF_ENROLLMENT_NOT_ALLOWED = _("Self Enrollment cannot be turned on for an Invitation only catalog.")
 
     partner = models.ForeignKey(
         "Partner",
@@ -159,6 +180,12 @@ class PartnerCatalog(FlexibleCatalogModel):
         related_name='catalogs'
     )
     is_self_enrollment = models.BooleanField(default=False)
+    visibility = models.CharField(
+        max_length=32,
+        choices=Visibility.choices,
+        default=Visibility.INVITATION_ONLY,
+        help_text="Who can see the catalog on the Learning Paths page and open it from its link.",
+    )
     available_start_date = models.DateTimeField()
     available_end_date = models.DateTimeField()
     authorization_message = models.TextField(blank=True, null=True)
@@ -172,6 +199,22 @@ class PartnerCatalog(FlexibleCatalogModel):
         verbose_name = "Partner Catalog"
         verbose_name_plural = "Partner Catalogs"
         ordering = ["name"]
+
+    def clean(self):
+        """Reject self enrollment on an Invitation only catalog."""
+        super().clean()
+        if self.is_self_enrollment and self.visibility == self.Visibility.INVITATION_ONLY:
+            raise ValidationError({"is_self_enrollment": self.SELF_ENROLLMENT_NOT_ALLOWED})
+
+    @property
+    def allows_self_enrollment(self):
+        """
+        Whether a user without an invitation can join the catalog.
+
+        ``clean`` forbids self enrollment on an Invitation only catalog, but ``save`` does not run it,
+        so a row saved without validation is still treated as invitation only here.
+        """
+        return self.is_self_enrollment and self.visibility != self.Visibility.INVITATION_ONLY
 
     def save(self, *args, **kwargs):
         """Save and generate a slug for the partner catalog."""

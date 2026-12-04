@@ -18,6 +18,7 @@ from partner_catalog.models import (
     Partner,
     PartnerCatalog,
 )
+from partner_catalog.policies.catalogs import catalog_join_blocker
 from partner_catalog.services.catalog_courses import CatalogCourseService
 from partner_catalog.services.catalogs import PartnerCatalogService
 from partner_catalog.services.certificates import user_has_certificate
@@ -163,6 +164,7 @@ class PartnerCatalogSerializer(serializers.ModelSerializer):
             "course_enrollments_limit",
             "user_limit",
             "is_self_enrollment",
+            "visibility",
             "available_start_date",
             "available_end_date",
             "authorization_message",
@@ -198,6 +200,20 @@ class PartnerCatalogSerializer(serializers.ModelSerializer):
         if start and end and end < start:
             raise serializers.ValidationError(
                 "Available end date cannot be before available start date."
+            )
+
+        # Same rule as PartnerCatalog.clean, on the values the catalog will have after this
+        # request: a PATCH may send only one of the two fields.
+        visibility = attrs.get(
+            "visibility",
+            getattr(self.instance, "visibility", PartnerCatalog.Visibility.INVITATION_ONLY),
+        )
+        is_self_enrollment = attrs.get(
+            "is_self_enrollment", getattr(self.instance, "is_self_enrollment", False)
+        )
+        if is_self_enrollment and visibility == PartnerCatalog.Visibility.INVITATION_ONLY:
+            raise serializers.ValidationError(
+                {"is_self_enrollment": [PartnerCatalog.SELF_ENROLLMENT_NOT_ALLOWED]}
             )
         return attrs
 
@@ -642,6 +658,8 @@ class LearnerPartnerCatalogSerializer(serializers.ModelSerializer):
     enrollments = serializers.IntegerField(source="total_enrollments", read_only=True)
     status = serializers.SerializerMethodField(read_only=True)
     is_manager = serializers.SerializerMethodField(read_only=True)
+    can_join = serializers.SerializerMethodField(read_only=True)
+    join_blocker = serializers.SerializerMethodField(read_only=True)
 
     class Meta:
         model = PartnerCatalog
@@ -652,6 +670,7 @@ class LearnerPartnerCatalogSerializer(serializers.ModelSerializer):
             "partner",
             "image",
             "is_self_enrollment",
+            "visibility",
             "available_start_date",
             "available_end_date",
             "authorization_message",
@@ -662,6 +681,8 @@ class LearnerPartnerCatalogSerializer(serializers.ModelSerializer):
             "status",
             "is_manager",
             "steps",
+            "can_join",
+            "join_blocker",
         ]
         read_only_fields = fields
 
@@ -690,6 +711,31 @@ class LearnerPartnerCatalogSerializer(serializers.ModelSerializer):
             catalog=obj,
             user=request.user
         )
+
+    def get_join_blocker(self, obj):
+        """
+        Return why the requesting user cannot join this catalog now, or None if they can.
+
+        See partner_catalog.policies.catalogs.JoinBlocker for the values. The MFE uses it to hide
+        the join button and to say, for example, that an invitation is needed.
+        """
+        request = self.context.get("request")
+        if not request or not request.user:
+            return None
+
+        # can_join reads it too: compute it once per catalog.
+        blockers = self.context.setdefault("_join_blockers", {})
+        if obj.pk not in blockers:
+            blockers[obj.pk] = catalog_join_blocker(user=request.user, catalog=obj)
+        return blockers[obj.pk]
+
+    def get_can_join(self, obj):
+        """Whether the requesting user can join this catalog now (join_blocker is None)."""
+        request = self.context.get("request")
+        if not request or not request.user:
+            return False
+
+        return self.get_join_blocker(obj) is None
 
 
 class LearnerCatalogCourseSerializer(serializers.ModelSerializer):
