@@ -1,9 +1,8 @@
 """
 Policies for access to corporate partner course catalogs.
 
-This module provides utility functions to determine whether a user can view
-courses in a given corporate partner catalog, including logic for staff,
-public catalogs, enrolled learners, and email-based access via regex patterns.
+This module provides utility functions to determine whether a user can open or join a corporate
+partner catalog, and whether a catalog can take more learners or a given course.
 
 Catalog visibility (PartnerCatalog.Visibility) answers three questions:
 
@@ -25,7 +24,6 @@ from django.db.models import Q
 from django.utils import timezone
 
 from partner_catalog.exceptions import InactiveCatalogEnrollment, UserLimitReached
-from partner_catalog.helpers.regex_cache import compiled_email_regexes_for_catalog
 from partner_catalog.models import BaseCatalog, CatalogLearnerInvitation, PartnerCatalog
 
 Status = CatalogLearnerInvitation.Status
@@ -44,56 +42,6 @@ class JoinBlocker:
     ENDED = "ended"
     INVITATION_REQUIRED = "invitation_required"
     USER_LIMIT_REACHED = "user_limit_reached"
-
-
-def email_matches_catalog(email: str | None, catalog_id: str) -> bool:
-    """
-    Check if the given email matches any of the compiled regex patterns for the specified catalog.
-
-    Args:
-        email: The email address to check.
-        catalog_id: The ID of the catalog whose regex patterns to use.
-
-    Returns:
-        True if the email matches any pattern for the catalog, False otherwise.
-    """
-    if not email:
-        return False
-    normalized = email.casefold().strip()
-    for pat in compiled_email_regexes_for_catalog(catalog_id):
-        if pat.fullmatch(normalized):
-            return True
-    return False
-
-
-def can_access_catalog(*, user, catalog) -> bool:
-    """
-    Determine if a user is allowed to see courses in a given corporate partner catalog.
-
-    Args:
-        user: The user object to check access for.
-        catalog: The catalog instance to check access against.
-
-    Returns:
-        True if the user can see courses in the catalog, False otherwise.
-
-    Access is granted if:
-        - The user is staff or a superuser,
-        - The user can open the catalog (see can_open_catalog): any logged-in user for a Public or
-          Link only catalog, an active learner or invited user for an Invitation only catalog,
-        - The user's email matches any of the catalog's allowed regex patterns.
-
-    Anonymous users get no access to any partner catalog. Self enrollment no longer matters here:
-    it decides who can join a catalog, not who can see it.
-    """
-    if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
-        return True
-    if not getattr(user, "is_authenticated", False):
-        return False
-    if can_open_catalog(user=user, catalog=catalog):
-        return True
-
-    return email_matches_catalog(getattr(user, "email", None), catalog.id)
 
 
 def has_pending_catalog_invitation(*, user, catalog) -> bool:
