@@ -150,7 +150,7 @@ class PartnerCatalogViewSet(CSVExportMixin, viewsets.ModelViewSet):
                 catalog_managers__active=True,
             ).distinct()
 
-        qs = qs.annotate(
+        qs = qs.prefetch_related("email_domains").annotate(
             courses_count=Count("catalog_courses", distinct=True),
             enrollments=Count(
                 "catalog_courses__enrollments",
