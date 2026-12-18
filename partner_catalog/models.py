@@ -1,7 +1,5 @@
 """Models for managing course catalogs and access for corporate partners."""
 
-from importlib import import_module
-
 import regex
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -14,7 +12,6 @@ from organizations.models import Organization
 
 from flex_catalog.models import FlexibleCatalogModel
 from partner_catalog.edxapp_wrapper.course_module import course_overview
-from partner_catalog.helpers.current_user import safe_get_current_user
 
 
 class BaseCatalog(FlexibleCatalogModel):
@@ -249,13 +246,7 @@ class PartnerCatalog(FlexibleCatalogModel):
 
     def get_course_runs(self):
         """Return all catalog course runs associated with this instance."""
-        allowed_courses_module = import_module('partner_catalog.services.allowed_courses')
-        CatalogAllowedCoursesService = allowed_courses_module.CatalogAllowedCoursesService
-
-        user = safe_get_current_user()
-        return CatalogAllowedCoursesService.course_runs_for_user(
-            catalog=self, user=user
-        )
+        return self.courses.all()
 
 
 class CatalogEmailRegex(models.Model):

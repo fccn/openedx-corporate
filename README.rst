@@ -30,8 +30,8 @@ The domain is built around five core concepts:
   an ``organizations.Organization`` record already present in the LMS.
 
 **PartnerCatalog**
-  A time-bounded collection of courses belonging to a Partner. Controls who can access
-  it (via email regex patterns or explicit invitation), how many learners can join
+  A time-bounded collection of courses belonging to a Partner. Controls who can see and join
+  it (see `Catalog visibility and self-enrollment`_), how many learners can join
   (``user_limit``), and how many paid course seats are available (``course_enrollments_limit``).
   A catalog is *active* only between its ``available_start_date`` and ``available_end_date``.
 
@@ -138,9 +138,7 @@ Visibility          Listed on Learning Paths for     Opens from its link for    
 The link is ``/learning-paths/<org>/catalog/<slug>``; a Link only catalog is off the list but its
 link is not a secret. An Invitation only catalog cannot have self-enrollment on, and answers 404
 to everyone else. Staff can open every catalog. Availability dates and the user limit still apply
-to joining. The course search shows a catalog's courses to whoever can open it, and to users whose
-email matches one of the catalog's email patterns. The rules live in
-``partner_catalog/policies/catalogs.py``.
+to joining. The rules live in ``partner_catalog/policies/catalogs.py``.
 
 Getting Started
 ***************
@@ -185,7 +183,7 @@ Project Layout
     ├── models.py               # All domain models
     ├── exceptions.py           # Domain exceptions (CourseLimitReached, etc.)
     ├── policies/
-    │   ├── catalogs.py         # Access control (can_access_catalog, email regex)
+    │   ├── catalogs.py         # Access control (can_open_catalog, catalog_join_blocker)
     │   ├── enrollments.py      # Enrollment eligibility checks
     │   └── limits.py           # Quota checks (user_limit, course_enrollments_limit)
     ├── services/
