@@ -171,8 +171,6 @@ referencing==0.36.2
     # via
     #   jsonschema
     #   jsonschema-specifications
-regex==2025.7.34
-    # via -r requirements/base.in
 requests==2.32.4
     # via edx-drf-extensions
 rpds-py==0.27.0

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import serializers
 
 from flex_catalog.serializers import CourseOverviewSimpleSerializer
 from partner_catalog.edxapp_wrapper.course_module import course_overview
-from partner_catalog.helpers.email import normalize_email
+from partner_catalog.helpers.email import clean_email_domain, normalize_email
 from partner_catalog.models import (
     CatalogCourse,
     CatalogCourseEnrollment,
@@ -131,10 +132,14 @@ class PartnerCatalogSerializer(serializers.ModelSerializer):
     """Serializer for Corporate Partner Catalog data."""
 
     image = serializers.ImageField(read_only=True)
-    email_regexes = serializers.ListField(
-        child=serializers.CharField(max_length=500),
+    allowed_email_domains = serializers.ListField(
+        child=serializers.CharField(max_length=255),
         required=False,
         allow_empty=True,
+        help_text=(
+            "Email domains, such as empresa.com, whose users can join the catalog without an invitation "
+            "when it allows self enrollment. Empty: anyone can. Invitations are not affected."
+        ),
     )
     org = serializers.SerializerMethodField()
     courses = serializers.IntegerField(source="courses_count", read_only=True)
@@ -147,7 +152,7 @@ class PartnerCatalogSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField(read_only=True)
 
     MANAGER_EDITABLE_FIELDS = [
-        "email_regexes",
+        "allowed_email_domains",
         "authorization_message",
         "alternative_link",
         "support_email",
@@ -160,7 +165,7 @@ class PartnerCatalogSerializer(serializers.ModelSerializer):
             "name",
             "slug",
             "partner",
-            "email_regexes",
+            "allowed_email_domains",
             "course_enrollments_limit",
             "user_limit",
             "is_self_enrollment",
@@ -235,8 +240,21 @@ class PartnerCatalogSerializer(serializers.ModelSerializer):
     def get_org(self, obj):
         return obj.partner.organization.short_name
 
-    def get_email_regexes(self, obj):
-        return list(obj.catalog_email_regexes.all().values_list("regex", flat=True))
+    def validate_allowed_email_domains(self, value):
+        """Store each domain lowercase and without "@", once; refuse values that are not domains."""
+        domains = []
+        errors = []
+        for item in value:
+            try:
+                domain = clean_email_domain(item)
+            except DjangoValidationError as exc:
+                errors.extend(exc.messages)
+                continue
+            if domain not in domains:
+                domains.append(domain)
+        if errors:
+            raise serializers.ValidationError(errors)
+        return domains
 
     def get_completion_rate(self, obj):
         rate_statistics = compute_catalog_completion_rate(obj.id)
@@ -252,19 +270,29 @@ class PartnerCatalogSerializer(serializers.ModelSerializer):
             user=request.user
         )
 
+    def create(self, validated_data):
+        """Create a PartnerCatalog instance, with its allowed email domains."""
+        allowed_email_domains = validated_data.pop("allowed_email_domains", None)
+        with transaction.atomic():
+            instance = super().create(validated_data)
+            if allowed_email_domains:
+                PartnerCatalogService.update_email_domains(instance, allowed_email_domains)
+
+        return instance
+
     def update(self, instance, validated_data):
-        """Update PartnerCatalog instance, including email regexes."""
-        email_regexes = validated_data.pop('email_regexes', None)
+        """Update PartnerCatalog instance, including its allowed email domains."""
+        allowed_email_domains = validated_data.pop("allowed_email_domains", None)
         with transaction.atomic():
             instance = super().update(instance, validated_data)
-            if email_regexes is not None:
-                PartnerCatalogService.update_email_regexes(instance, email_regexes)
+            if allowed_email_domains is not None:
+                PartnerCatalogService.update_email_domains(instance, allowed_email_domains)
 
         return instance
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data["email_regexes"] = self.get_email_regexes(instance)
+        data["allowed_email_domains"] = [email_domain.domain for email_domain in instance.email_domains.all()]
         return data
 
 

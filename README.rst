@@ -122,8 +122,9 @@ Catalog visibility and self-enrollment
 ======================================
 
 ``PartnerCatalog.visibility`` decides who sees a catalog and who can open it;
-``PartnerCatalog.is_self_enrollment`` decides who can join it without an invitation. Both are
-set by staff only (Django Admin or the manager API); catalog managers cannot change them.
+``PartnerCatalog.is_self_enrollment`` decides who can join it without an invitation, which the
+`Allowed email domains`_ can limit. Visibility and self-enrollment are set by staff only (Django
+Admin or the manager API); catalog managers cannot change them.
 
 =================== ================================ ================================ ==========================================
 Visibility          Listed on Learning Paths for     Opens from its link for          Can be joined by
@@ -139,6 +140,23 @@ The link is ``/learning-paths/<org>/catalog/<slug>``; a Link only catalog is off
 link is not a secret. An Invitation only catalog cannot have self-enrollment on, and answers 404
 to everyone else. Staff can open every catalog. Availability dates and the user limit still apply
 to joining. The rules live in ``partner_catalog/policies/catalogs.py``.
+
+Allowed email domains
+---------------------
+
+``CatalogEmailDomain`` ("Allowed email domains" in the Corporate Manager, which catalog managers
+can edit, and in Django Admin) limits self-enrollment. When a catalog has allowed email domains, a
+user without an invitation can only join it if their email address is at one of them and their
+account is activated: the LMS logs new users in before they confirm their email address. Otherwise
+``POST catalogs/<id>/enroll/`` answers 403 with ``code`` ``email_domain_not_allowed`` or
+``account_not_activated`` and creates nothing, and the learner catalog's ``join_blocker`` has the
+same value. A catalog without allowed email domains can be self-enrolled by anyone. Invitations are
+not affected: an invited user can join whatever their email address.
+
+A domain is typed as ``@empresa.com`` or ``empresa.com`` and stored as ``empresa.com``. It matches
+the addresses of that domain only, whatever their case: ``ana@empresa.com``, not
+``ana@lisboa.empresa.com`` nor ``ana@empresa.com.br``. The manager API field is
+``allowed_email_domains``; it answers 400 for a value that is not a domain.
 
 Getting Started
 ***************

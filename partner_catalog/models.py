@@ -1,6 +1,5 @@
 """Models for managing course catalogs and access for corporate partners."""
 
-import regex
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -12,6 +11,7 @@ from organizations.models import Organization
 
 from flex_catalog.models import FlexibleCatalogModel
 from partner_catalog.edxapp_wrapper.course_module import course_overview
+from partner_catalog.helpers.email import clean_email_domain
 
 
 class BaseCatalog(FlexibleCatalogModel):
@@ -249,44 +249,47 @@ class PartnerCatalog(FlexibleCatalogModel):
         return self.courses.all()
 
 
-class CatalogEmailRegex(models.Model):
-    """Regex pattern for validating emails for a partner's catalog."""
+class CatalogEmailDomain(models.Model):
+    """
+    An email domain whose users can join a partner catalog without an invitation.
+
+    A catalog with allowed email domains can only be self-enrolled by users whose email address is
+    at one of them and whose account is activated. A catalog without any can be self-enrolled by
+    anyone. Invitations are not affected. See partner_catalog.policies.catalogs.
+    """
 
     id = models.AutoField(primary_key=True)
     catalog = models.ForeignKey(
         "PartnerCatalog",
         on_delete=models.CASCADE,
-        related_name="catalog_email_regexes",
+        related_name="email_domains",
     )
-    regex = models.CharField(
-        max_length=500, help_text="Regex pattern for email validation."
+    domain = models.CharField(
+        max_length=253,
+        help_text=(
+            "Users with an email address at this domain, for example empresa.com, can self-enroll "
+            "in the catalog. Subdomains are not included."
+        ),
     )
+
+    class Meta:
+        """Meta options for CatalogEmailDomain."""
+
+        ordering = ["domain"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["catalog", "domain"],
+                name="pced_unique_catalog_domain",
+            ),
+        ]
 
     def __str__(self):
-        """Return a string representation of the CatalogEmailRegex instance."""
-        return f"<CatalogEmailRegex: {self.regex}>"
+        """Return the domain."""
+        return self.domain
 
     def clean(self):
-        """Validate and normalize the regex pattern."""
-        pattern = (self.regex or "").strip()
-        if not pattern:
-            raise ValidationError("Regex pattern cannot be empty.")
-
-        # Detects if the regex contains nested quantifiers or multiple consecutive wildcards.
-        if regex.search(r"\((?:\.\*|\.\+)\)[*+{]|(\.\*.*\.\*)|(\.\+.*\.\+)", pattern):
-            raise ValidationError(
-                f"Invalid regex, nested quantifiers detected: {pattern}"
-            )
-
-        pattern = pattern.lstrip("^").rstrip("$")
-        pattern = f"^{pattern}$"
-
-        try:
-            regex.compile(pattern)
-        except regex.error as exc:
-            raise ValidationError(f"Invalid regex pattern: {pattern} ({exc})") from exc
-
-        self.regex = pattern
+        """Store the domain lowercase and without a leading "@"; refuse anything that is not a domain."""
+        self.domain = clean_email_domain(self.domain)
 
     def save(self, *args, **kwargs):
         """Ensure clean is called before saving."""

@@ -20,6 +20,23 @@ msgstr "A autoinscrição não pode ser ativada num catálogo só por convite."
 msgid "An invitation is needed to join this catalog."
 msgstr "É necessário um convite para aderir a este catálogo."
 
+msgid ""
+"Only users with an email address from one of the allowed domains can join "
+"this catalog without an invitation."
+msgstr ""
+"Só os utilizadores com um endereço de email de um dos domínios autorizados "
+"podem aderir a este catálogo sem convite."
+
+msgid ""
+"Activate your account to join this catalog: use the link in the activation "
+"email we sent you."
+msgstr ""
+"Ative a sua conta para aderir a este catálogo: use a ligação do email de "
+"ativação que lhe enviámos."
+
+msgid "“%(value)s” is not an email domain. Enter a domain such as empresa.com."
+msgstr "“%(value)s” não é um domínio de email. Indique um domínio como empresa.com."
+
 msgid "You've been invited to view %(catalog_name)s"
 msgstr "Foi convidado/a para consultar o catálogo %(catalog_name)s"
 

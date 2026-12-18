@@ -15,7 +15,6 @@ drf-nested-routers
 edx-opaque-keys
 edx-drf-extensions
 pillow
-regex
 drf-spectacular
 openedx-filters
 openedx-events

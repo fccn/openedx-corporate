@@ -6,15 +6,21 @@ from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
 from partner_catalog.edxapp_wrapper.course_module import course_overview
-from partner_catalog.exceptions import InvitationRequired
+from partner_catalog.exceptions import AccountNotActivated, EmailDomainNotAllowed, InvitationRequired
+from partner_catalog.helpers.email import clean_email_domain
 from partner_catalog.models import (
     BaseCatalog,
-    CatalogEmailRegex,
+    CatalogEmailDomain,
     CatalogLearner,
     CatalogLearnerInvitation,
     CatalogManager,
 )
-from partner_catalog.policies.catalogs import is_user_an_active_catalog_learner, validate_catalog_enrollment_request
+from partner_catalog.policies.catalogs import (
+    JoinBlocker,
+    is_user_an_active_catalog_learner,
+    self_enrollment_email_blocker,
+    validate_catalog_enrollment_request,
+)
 from partner_catalog.services.invitations import CatalogLearnerInvitationService
 from partner_catalog.xapi.constants import EVENT_NAME_INVITATION_SENT, INVITATION_CHANNEL_SELF_ENROLL
 from partner_catalog.xapi.emitter import emit_catalog_invitation_tracking_event
@@ -38,9 +44,10 @@ class PartnerCatalogService():
 
         This method attempts to enroll the user in the specified catalog.
         It checks for existing enrollment, pending invitations, and self-enrollment settings.
-        Without an invitation the catalog must allow self enrollment (on, and not Invitation only).
-        It does not check whether the user can open the catalog: the view only finds catalogs
-        the user can open.
+        Without an invitation the catalog must allow self enrollment (on, and not Invitation only)
+        and, if it has allowed email domains, the user's email must be at one of them and the account
+        activated; nothing is created otherwise. It does not check whether the user can open the
+        catalog: the view only finds catalogs the user can open.
 
         Args:
             user: The user to enroll.
@@ -49,6 +56,10 @@ class PartnerCatalogService():
             The CatalogLearner instance.
         Raises:
             InvitationRequired: If the user has no invitation and the catalog does not allow self enrollment.
+            EmailDomainNotAllowed: If the user has no invitation and their email is not at one of the
+                catalog's allowed email domains.
+            AccountNotActivated: If the user has no invitation, the catalog has allowed email domains
+                and the user has not activated their account.
         """
 
         if is_user_an_active_catalog_learner(user=user, catalog=catalog):
@@ -69,6 +80,12 @@ class PartnerCatalogService():
 
         if not catalog.allows_self_enrollment:
             raise InvitationRequired()
+
+        email_blocker = self_enrollment_email_blocker(user=user, catalog=catalog)
+        if email_blocker == JoinBlocker.EMAIL_DOMAIN_NOT_ALLOWED:
+            raise EmailDomainNotAllowed()
+        if email_blocker == JoinBlocker.ACCOUNT_NOT_ACTIVATED:
+            raise AccountNotActivated()
 
         invitation = invitation_service.create_new_invitation(
             invite_email=user.email,
@@ -272,33 +289,33 @@ class PartnerCatalogService():
 
     @staticmethod
     @transaction.atomic
-    def update_email_regexes(catalog, patterns):
+    def update_email_domains(catalog, domains):
         """
-        Update email regex patterns for a catalog.
+        Replace the allowed email domains of a catalog.
 
         Args:
             catalog: PartnerCatalog instance
-            patterns: List of regex pattern strings
+            domains: List of email domains. "@empresa.com" and "empresa.com" are the same domain.
+                An empty list removes them all, so anyone can self-enroll again.
 
         Raises:
-            ValidationError: If any pattern is invalid
+            ValidationError: If a value is not an email domain. Nothing is changed then.
         """
-        existing_regexes = catalog.catalog_email_regexes.all()
-        existing_patterns = set(existing_regexes.values_list('regex', flat=True))
-        new_patterns = set(patterns)
-
-        patterns_to_delete = existing_patterns - new_patterns
-        patterns_to_create = new_patterns - existing_patterns
-
-        if patterns_to_delete:
-            existing_regexes.filter(regex__in=patterns_to_delete).delete()
-
-        for pattern in patterns_to_create:
+        wanted = set()
+        errors = []
+        for value in domains:
             try:
-                email_regex = CatalogEmailRegex(catalog=catalog, regex=pattern)
-                email_regex.save()
+                wanted.add(clean_email_domain(value))
             except DjangoValidationError as exc:
-                raise ValidationError({"email_regexes": exc.messages}) from exc
+                errors.extend(exc.messages)
+        if errors:
+            raise ValidationError({"allowed_email_domains": errors})
+
+        existing = set(catalog.email_domains.values_list("domain", flat=True))
+        if existing - wanted:
+            catalog.email_domains.filter(domain__in=existing - wanted).delete()
+        for domain in sorted(wanted - existing):
+            CatalogEmailDomain.objects.create(catalog=catalog, domain=domain)
 
     def get_available_courses_for_catalog(self, catalog):
         """
