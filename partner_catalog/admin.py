@@ -14,12 +14,13 @@ from django.utils.safestring import mark_safe
 
 from flex_catalog.admin import CourseKeysMixin
 from partner_catalog.edxapp_wrapper.course_module import course_overview
+from partner_catalog.helpers.email import clean_email_domain
 from partner_catalog.models import (
     BaseCatalog,
     BaseCatalogCourse,
     CatalogCourse,
     CatalogCourseEnrollment,
-    CatalogEmailRegex,
+    CatalogEmailDomain,
     CatalogLearner,
     CatalogLearnerInvitation,
     CatalogManager,
@@ -243,21 +244,41 @@ class PartnerAdmin(admin.ModelAdmin):
     catalog_count.admin_order_field = "_catalog_count"
 
 
-class CatalogEmailRegexInline(admin.TabularInline):
-    """Inline admin for email regex patterns."""
+class CatalogEmailDomainForm(forms.ModelForm):
+    """
+    Allowed email domain form.
 
-    model = CatalogEmailRegex
+    Cleans the domain here, not only in the model, so that two spellings of one domain
+    ("@empresa.com" and "empresa.com") are reported as duplicates instead of failing on save.
+    """
+
+    class Meta:
+        """Meta options for CatalogEmailDomainForm."""
+
+        model = CatalogEmailDomain
+        fields = ["domain"]
+
+    def clean_domain(self):
+        """Return the domain as it is stored."""
+        return clean_email_domain(self.cleaned_data.get("domain"))
+
+
+class CatalogEmailDomainInline(admin.TabularInline):
+    """Inline admin for the allowed email domains of a catalog."""
+
+    model = CatalogEmailDomain
+    form = CatalogEmailDomainForm
     extra = 1
-    fields = ["regex"]
-    verbose_name = "Email Regex Pattern"
-    verbose_name_plural = "Email Regex Patterns"
+    fields = ["domain"]
+    verbose_name = "Allowed email domain"
+    verbose_name_plural = "Allowed email domains (limit self enrollment; leave empty to let anyone self-enroll)"
 
 
 @admin.register(PartnerCatalog)
 class PartnerCatalogAdmin(admin.ModelAdmin, CourseKeysMixin):
     """Admin interface for PartnerCatalog model."""
 
-    inlines = [CatalogEmailRegexInline]
+    inlines = [CatalogEmailDomainInline]
 
     list_display = [
         "name",
@@ -392,7 +413,7 @@ class PartnerCatalogAdmin(admin.ModelAdmin, CourseKeysMixin):
         return queryset.select_related("partner__organization").prefetch_related(
             "catalog_courses",
             "catalog_learners",
-            "catalog_email_regexes",
+            "email_domains",
             Prefetch(
                 "catalog_managers",
                 queryset=CatalogManager.objects.filter(active=True).select_related("user"),

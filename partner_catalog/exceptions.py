@@ -34,6 +34,31 @@ class InvitationRequired(CatalogEnrollmentError):
     default_detail = _("An invitation is needed to join this catalog.")
 
 
+class EmailDomainNotAllowed(CatalogEnrollmentError):
+    """Without an invitation, the user's email is not at one of the catalog's allowed email domains."""
+
+    status_code = status.HTTP_403_FORBIDDEN
+    default_code = "email_domain_not_allowed"
+    default_detail = _(
+        "Only users with an email address from one of the allowed domains can join this catalog "
+        "without an invitation."
+    )
+
+
+class AccountNotActivated(CatalogEnrollmentError):
+    """
+    Without an invitation, a catalog with allowed email domains needs an activated account.
+
+    The activation is what confirms that the user owns the email address.
+    """
+
+    status_code = status.HTTP_403_FORBIDDEN
+    default_code = "account_not_activated"
+    default_detail = _(
+        "Activate your account to join this catalog: use the link in the activation email we sent you."
+    )
+
+
 class UserNotEnrolled(CatalogEnrollmentError):
     status_code = status.HTTP_404_NOT_FOUND
     default_code = "user_not_enrolled"
