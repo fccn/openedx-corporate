@@ -44,8 +44,7 @@ class PartnerCatalogConfig(AppConfig):
     }
 
     def ready(self):
-        """Initialize the application by importing signals module."""
-        importlib.import_module("partner_catalog.signals")
+        """Initialize the application by importing its signal receivers and tasks."""
         importlib.import_module("partner_catalog.consumers")
         importlib.import_module("partner_catalog.tasks.emails")
         try:

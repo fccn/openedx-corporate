@@ -51,10 +51,6 @@ def plugin_settings(settings):
         "partner_catalog.edxapp_wrapper.backends.course_module_v1"
     )
 
-    settings.SEARCH_ENGINE = (
-        "partner_catalog.search_engine.FlexibleCatalogCompatibleSearchEngine"
-    )
-
     settings.SYSTEM_WIDE_ROLE_CLASSES = [
         "partner_catalog.policies.rbac.get_catalog_role_assignments",
     ]
