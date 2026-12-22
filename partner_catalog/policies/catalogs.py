@@ -13,7 +13,9 @@ Catalog visibility (PartnerCatalog.Visibility) answers three questions:
   Every logged-in user for Public and Link only; active learners, invited users and staff for
   Invitation only.
 - Join (catalog_join_blocker): can the user become a learner now? With a pending invitation, or
-  without one when the catalog allows self enrollment; availability dates and the user limit apply.
+  without one when the catalog allows self enrollment and, if it has allowed email domains, the
+  user's email is at one of them (see self_enrollment_email_blocker); availability dates and the
+  user limit apply.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from partner_catalog.exceptions import InactiveCatalogEnrollment, UserLimitReached
+from partner_catalog.helpers.email import get_email_domain
 from partner_catalog.models import BaseCatalog, CatalogLearnerInvitation, PartnerCatalog
 
 Status = CatalogLearnerInvitation.Status
@@ -41,6 +44,8 @@ class JoinBlocker:
     NOT_STARTED = "not_started"
     ENDED = "ended"
     INVITATION_REQUIRED = "invitation_required"
+    EMAIL_DOMAIN_NOT_ALLOWED = "email_domain_not_allowed"
+    ACCOUNT_NOT_ACTIVATED = "account_not_activated"
     USER_LIMIT_REACHED = "user_limit_reached"
 
 
@@ -82,6 +87,27 @@ def can_open_catalog(*, user, catalog) -> bool:
     ) or has_pending_catalog_invitation(user=user, catalog=catalog)
 
 
+def self_enrollment_email_blocker(*, user, catalog) -> str | None:
+    """
+    Return why the user's email keeps them from joining the catalog without an invitation, or None.
+
+    Only a catalog with allowed email domains limits self enrollment: the user's email must be at one
+    of them (the same domain; subdomains are not included) and the account must be activated, since
+    the LMS logs a new user in before they confirm their email address. Without allowed email domains
+    anyone can self-enroll. Invitations do not go through this check.
+
+    Reads catalog.email_domains.all(), so a list of catalogs can prefetch "email_domains".
+    """
+    allowed_domains = {email_domain.domain for email_domain in catalog.email_domains.all()}
+    if not allowed_domains:
+        return None
+    if get_email_domain(getattr(user, "email", None)) not in allowed_domains:
+        return JoinBlocker.EMAIL_DOMAIN_NOT_ALLOWED
+    if not getattr(user, "is_active", False):
+        return JoinBlocker.ACCOUNT_NOT_ACTIVATED
+    return None
+
+
 def catalog_join_blocker(*, user, catalog) -> str | None:
     """
     Return why the user cannot join the catalog now, or None if they can.
@@ -89,8 +115,9 @@ def catalog_join_blocker(*, user, catalog) -> str | None:
     The checks mirror PartnerCatalogService.enroll_user_in_catalog and the invitation acceptance
     preconditions, in this order, and the first that applies is returned (see JoinBlocker):
     already an active learner, before the availability window, after it, no invitation and no
-    self enrollment, user limit reached. It assumes the user can open the catalog; callers check
-    can_open_catalog first.
+    self enrollment, no invitation and an email that self enrollment does not accept (see
+    self_enrollment_email_blocker), user limit reached. It assumes the user can open the catalog;
+    callers check can_open_catalog first.
     """
     if is_user_an_active_catalog_learner(user=user, catalog=catalog):
         return JoinBlocker.ALREADY_JOINED
@@ -101,8 +128,13 @@ def catalog_join_blocker(*, user, catalog) -> str | None:
     if now > catalog.available_end_date:
         return JoinBlocker.ENDED
 
-    if not catalog.allows_self_enrollment and not has_pending_catalog_invitation(user=user, catalog=catalog):
-        return JoinBlocker.INVITATION_REQUIRED
+    if catalog.allows_self_enrollment:
+        blocker = self_enrollment_email_blocker(user=user, catalog=catalog)
+    else:
+        blocker = JoinBlocker.INVITATION_REQUIRED
+    # An invitation lifts both: check it only when needed.
+    if blocker and not has_pending_catalog_invitation(user=user, catalog=catalog):
+        return blocker
 
     if not has_catalog_capacity(catalog=catalog):
         return JoinBlocker.USER_LIMIT_REACHED

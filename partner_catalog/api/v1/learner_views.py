@@ -94,7 +94,7 @@ class LearnerCatalogViewSet(viewsets.ReadOnlyModelViewSet):
                 | ~Q(visibility=PartnerCatalog.Visibility.INVITATION_ONLY)
             )
 
-        return qs.annotate(courses_count=Count("catalog_courses", distinct=True))
+        return qs.prefetch_related("email_domains").annotate(courses_count=Count("catalog_courses", distinct=True))
 
     @action(
         detail=False,

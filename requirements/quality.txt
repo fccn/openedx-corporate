@@ -312,8 +312,6 @@ referencing==0.36.2
     #   -r requirements/test.txt
     #   jsonschema
     #   jsonschema-specifications
-regex==2025.7.34
-    # via -r requirements/test.txt
 requests==2.32.4
     # via
     #   -r requirements/test.txt
